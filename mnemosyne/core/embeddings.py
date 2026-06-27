@@ -55,7 +55,7 @@ _OPENAI_API_KEY = os.environ.get("MNEMOSYNE_EMBEDDING_API_KEY", os.environ.get("
 _OPENAI_BASE_URL = os.environ.get("MNEMOSYNE_EMBEDDING_API_URL", "https://openrouter.ai/api/v1")
 
 # --- Model selection ---
-_DEFAULT_MODEL = os.environ.get("MNEMOSYNE_EMBEDDING_MODEL", "BAAI/bge-small-en-v1.5")
+_DEFAULT_MODEL = os.environ.get("MNEMOSYNE_EMBEDDING_MODEL", "intfloat/multilingual-e5-large")
 _embedding_model = None
 _API_CALL_COUNT = 0
 
