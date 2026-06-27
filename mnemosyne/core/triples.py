@@ -182,7 +182,7 @@ class TripleStore:
         them. Closes all open triples for (subject, predicate), or only the one
         matching `object` when supplied. Returns the number of rows closed.
         """
-        valid_until = valid_until or datetime.now().isoformat()[:10]
+        valid_until = valid_until or datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         conditions = ["subject = ?", "predicate = ?", "valid_until IS NULL"]
         params = [subject, predicate]
         if object is not None:
@@ -202,7 +202,7 @@ class TripleStore:
         Query triples, optionally as of a specific date.
         """
         cursor = self.conn.cursor()
-        as_of = as_of or datetime.now().isoformat()[:10]
+        as_of = as_of or datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         
         conditions = []
         params = []
