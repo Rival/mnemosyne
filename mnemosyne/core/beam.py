@@ -5313,12 +5313,12 @@ class BeamMemory:
         # Session scope: channel filter only when explicitly specified.
         # Author-only searches have no session/channel restriction.
         if channel_id:
-            wm_where_clauses.append("(session_id = ? OR scope = 'global' OR channel_id = ?)")
+            wm_where_clauses.append("(session_id = ? OR scope = 'global' OR scope = 'private' OR channel_id = ?)")
             wm_params.extend([self.session_id, channel_id])
         elif author_id or author_type:
             wm_where_clauses.append("(1=1)")
         else:
-            wm_where_clauses.append("(session_id = ? OR scope = 'global')")
+            wm_where_clauses.append("(session_id = ? OR scope = 'global' OR scope = 'private')")
             wm_params.append(self.session_id)
         
         if from_date:
@@ -5569,13 +5569,13 @@ class BeamMemory:
             # Also check episodic memory for entity matches
             em_placeholders = ",".join("?" * len(entity_memory_ids))
             if channel_id:
-                em_entity_scope = "(session_id = ? OR scope = 'global' OR channel_id = ?)"
+                em_entity_scope = "(session_id = ? OR scope = 'global' OR scope = 'private' OR channel_id = ?)"
                 em_entity_params = [*tuple(entity_memory_ids), self.session_id, channel_id]
             elif author_id or author_type:
                 em_entity_scope = "(1=1)"
                 em_entity_params = [*tuple(entity_memory_ids)]
             else:
-                em_entity_scope = "(session_id = ? OR scope = 'global')"
+                em_entity_scope = "(session_id = ? OR scope = 'global' OR scope = 'private')"
                 em_entity_params = [*tuple(entity_memory_ids), self.session_id]
             em_entity_params.extend([datetime.now().isoformat()])
             cursor.execute(f"""
@@ -5689,13 +5689,13 @@ class BeamMemory:
             
             # Also check episodic memory for fact matches
             if channel_id:
-                fact_em_scope = "(session_id = ? OR scope = 'global' OR channel_id = ?)"
+                fact_em_scope = "(session_id = ? OR scope = 'global' OR scope = 'private' OR channel_id = ?)"
                 fact_em_params = [*tuple(fact_memory_ids), self.session_id, channel_id]
             elif author_id or author_type:
                 fact_em_scope = "(1=1)"
                 fact_em_params = [*tuple(fact_memory_ids)]
             else:
-                fact_em_scope = "(session_id = ? OR scope = 'global')"
+                fact_em_scope = "(session_id = ? OR scope = 'global' OR scope = 'private')"
                 fact_em_params = [*tuple(fact_memory_ids), self.session_id]
             fact_em_params.extend([datetime.now().isoformat()])
             cursor.execute(f"""
@@ -5765,6 +5765,7 @@ class BeamMemory:
 
         # ---- Episodic memory (vec + FTS5 hybrid) ----
         vec_results = {}
+        vec_distances = {}  # Store raw distances for absolute cosine gating
         max_distance = 0.0
         if embeddings_available:
             emb_result = _get_query_embedding()
@@ -5777,6 +5778,7 @@ class BeamMemory:
                 if vec_rows:
                     max_distance = max(vr["distance"] for vr in vec_rows)
                     for vr in vec_rows:
+                        vec_distances[vr["rowid"]] = vr["distance"]
                         sim = max(0.0, 1.0 - (vr["distance"] / max_distance)) if max_distance > 0 else 1.0
                         vec_results[vr["rowid"]] = sim
 
@@ -5811,12 +5813,12 @@ class BeamMemory:
         # Session scope: channel filter only when explicitly specified.
         # Author-only searches have no session/channel restriction.
         if channel_id:
-            em_where_clauses.append("(session_id = ? OR scope = 'global' OR channel_id = ?)")
+            em_where_clauses.append("(session_id = ? OR scope = 'global' OR scope = 'private' OR channel_id = ?)")
             em_params.extend([self.session_id, channel_id])
         elif author_id or author_type:
             em_where_clauses.append("(1=1)")
         else:
-            em_where_clauses.append("(session_id = ? OR scope = 'global')")
+            em_where_clauses.append("(session_id = ? OR scope = 'global' OR scope = 'private')")
             em_params.append(self.session_id)
         
         if from_date:
@@ -5886,7 +5888,18 @@ class BeamMemory:
             # candidate answers a broad natural-language query. Require enough
             # lexical coverage before admitting FTS-only episodic rows, while
             # still allowing genuinely strong vector-only hits through.
-            if lexical < min_relevance and sim < 0.65:
+            # Escape hatch: if lexical coverage is low, use absolute cosine threshold
+            # instead of relative sim threshold + lexical gate.
+            if lexical < min_relevance:
+                # No lexical coverage: use absolute cosine >= threshold
+                cos_threshold = float(os.environ.get("MNEMOSYNE_VECTOR_COSINE_THRESHOLD", "0.82"))
+                if rid not in vec_distances:
+                    continue
+                absolute_cos = 1.0 - vec_distances[rid]
+                if absolute_cos < cos_threshold:
+                    continue
+            elif sim < 0.65:
+                # Has lexical coverage but low relative sim: drop
                 continue
             if self.episodic_graph is not None and not _env_disabled("MNEMOSYNE_GRAPH_BONUS"):
                 try:
@@ -6252,11 +6265,11 @@ class BeamMemory:
         em_ids = [r["id"] for r in final_results if r.get("tier") == "episodic"]
         cursor = self.conn.cursor()
         if channel_id:
-            rec_scope = "(session_id = ? OR scope = 'global' OR channel_id = ?)"
+            rec_scope = "(session_id = ? OR scope = 'global' OR scope = 'private' OR channel_id = ?)"
         elif author_id or author_type:
             rec_scope = "(1=1)"
         else:
-            rec_scope = "(session_id = ? OR scope = 'global')"
+            rec_scope = "(session_id = ? OR scope = 'global' OR scope = 'private')"
         if wm_ids:
             placeholders = ",".join("?" * len(wm_ids))
             rec_params = [now_iso, *tuple(wm_ids)]
@@ -6856,11 +6869,11 @@ class BeamMemory:
         # gap; rebuilding from `final` post-dedup is the right shape, so
         # add the scope guard here too.
         if channel_id:
-            rec_scope = "(session_id = ? OR scope = 'global' OR channel_id = ?)"
+            rec_scope = "(session_id = ? OR scope = 'global' OR scope = 'private' OR channel_id = ?)"
         elif author_id or author_type:
             rec_scope = "(1=1)"
         else:
-            rec_scope = "(session_id = ? OR scope = 'global')"
+            rec_scope = "(session_id = ? OR scope = 'global' OR scope = 'private')"
 
         def _rec_scope_params() -> List:
             if channel_id:
