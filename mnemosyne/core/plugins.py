@@ -22,7 +22,7 @@ import logging
 import os
 import sys
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Type
 
@@ -105,7 +105,7 @@ class LoggingPlugin(MnemosynePlugin):
     def on_remember(self, memory: Dict[str, Any]) -> None:
         entry = {
             "event": "remember",
-            "timestamp": datetime.now().isoformat(),
+            "timestamp": datetime.now(timezone.utc).isoformat(),
             "memory_id": memory.get("id"),
             "content_preview": self._preview(memory.get("content", "")),
         }
@@ -116,7 +116,7 @@ class LoggingPlugin(MnemosynePlugin):
     def on_recall(self, memory: Dict[str, Any]) -> None:
         entry = {
             "event": "recall",
-            "timestamp": datetime.now().isoformat(),
+            "timestamp": datetime.now(timezone.utc).isoformat(),
             "memory_id": memory.get("id"),
             "content_preview": self._preview(memory.get("content", "")),
         }
@@ -127,7 +127,7 @@ class LoggingPlugin(MnemosynePlugin):
     def on_consolidate(self, summary: Dict[str, Any]) -> None:
         entry = {
             "event": "consolidate",
-            "timestamp": datetime.now().isoformat(),
+            "timestamp": datetime.now(timezone.utc).isoformat(),
             "summary_preview": self._preview(summary.get("summary", "")),
             "source_count": len(summary.get("source_wm_ids", [])),
         }
@@ -138,7 +138,7 @@ class LoggingPlugin(MnemosynePlugin):
     def on_invalidate(self, memory_id: str) -> None:
         entry = {
             "event": "invalidate",
-            "timestamp": datetime.now().isoformat(),
+            "timestamp": datetime.now(timezone.utc).isoformat(),
             "memory_id": memory_id,
         }
         self._append(entry)
@@ -300,7 +300,7 @@ class FilterPlugin(MnemosynePlugin):
 
     def _block(self, item: Dict[str, Any]) -> None:
         self._blocked.append({
-            "timestamp": datetime.now().isoformat(),
+            "timestamp": datetime.now(timezone.utc).isoformat(),
             "item": item,
         })
         if len(self._blocked) > self._max_blocked:
